@@ -4662,6 +4662,7 @@ const translations = {
         toast_removed: "Removed",
         toast_duplicated_prefix: "Duplicated:",
         pick_day_to_copy: "Pick at least one day to copy into.",
+        import_backup_message_shared: "Your planner is shared with your household. Importing this backup replaces the shared recipes, meal plan and shopping lists for EVERYONE, and anything added after the backup was made disappears on all devices. Continue only if that is what you want.",
         import_backup_message: "This will replace your current recipes, meal planner, settings, and shopping list with what's in this backup file. Continue?",
         import_backup_title: "Import backup?",
         import_complete: "Import complete! Reloading...",
@@ -5275,6 +5276,7 @@ const translations = {
         toast_removed: "Borttagen",
         toast_duplicated_prefix: "Duplicerad:",
         pick_day_to_copy: "Välj minst en dag att kopiera till.",
+        import_backup_message_shared: "Din planerare delas med ditt hushåll. Att importera den här säkerhetskopian ersätter de delade recepten, måltidsplanen och inköpslistorna för ALLA, och allt som lagts till efter att säkerhetskopian gjordes försvinner på alla enheter. Fortsätt bara om det är det du vill.",
         import_backup_message: "Detta ersätter dina nuvarande recept, måltidsplan, inställningar och inköpslista med innehållet i denna säkerhetskopia. Fortsätt?",
         import_backup_title: "Importera säkerhetskopia?",
         import_complete: "Importen är klar! Laddar om...",
@@ -11199,8 +11201,13 @@ async function importData(event){
         return;
     }
 
+    // With a shared household the import would replace the data of EVERYONE (newer items on the other
+    // devices would be removed), so say so clearly.
+    let sharedHousehold = false;
+    try{ sharedHousehold = !!localStorage.getItem("foodflowHouseholdCode"); }catch(e){}
+
     let ok = await customConfirm(
-        t("import_backup_message"),
+        t(sharedHousehold ? "import_backup_message_shared" : "import_backup_message"),
         t("import_backup_title")
     );
 
@@ -13416,8 +13423,17 @@ function toCombinableUnit(amount, unit){
 (function(){
     const textField = el => el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|button|submit|range|color|file)$/.test(el.type || "");
     const phone = () => window.matchMedia("(max-width:600px) and (pointer:coarse)").matches;
-    document.addEventListener("focusin", e => { if(phone() && textField(e.target)) document.body.classList.add("kb-open"); });
-    document.addEventListener("focusout", () => { setTimeout(() => { if(!textField(document.activeElement)) document.body.classList.remove("kb-open"); }, 60); });
+    // "keyboard open" is simply: a phone, and a text field has focus right now. It is re-checked after every
+    // tap, rotation, app switch and once a second while it is on, because a field that is removed from the
+    // page while focused (a screen refresh, a closed window) sends no "focusout" - the bar then stayed hidden.
+    // a field that is hidden or no longer on the page (some phones keep it as "focused") is no keyboard
+    const shown = el => !!(el && el.isConnected && el.getClientRects().length > 0);
+    const syncKb = () => document.body.classList.toggle("kb-open", !!(phone() && textField(document.activeElement) && shown(document.activeElement)));
+    document.addEventListener("focusin", () => setTimeout(syncKb, 0));
+    document.addEventListener("focusout", () => setTimeout(syncKb, 60));
+    ["pointerdown", "touchend", "visibilitychange", "pageshow", "resize", "orientationchange"].forEach(ev =>
+        window.addEventListener(ev, () => setTimeout(syncKb, 120), { passive: true }));
+    setInterval(() => { if(document.body.classList.contains("kb-open")) syncKb(); }, 1000);
 })();
 
 // =======================
@@ -17821,7 +17837,7 @@ if("serviceWorker" in navigator){
 // Otherwise it keeps working on the old version and shows a small "Update" button instead.
 // The line below is the version of this file; it changes with every new upload.
 // =======================
-const APP_BUILD = "20261127-100132";
+const APP_BUILD = "20261128-212208";
 (function(){
     const CHECK_EVERY = 30 * 60 * 1000;
     const IDLE_BEFORE_RELOAD = 3 * 60 * 1000;
