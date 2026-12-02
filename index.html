@@ -17840,7 +17840,7 @@ if("serviceWorker" in navigator){
 // Otherwise it keeps working on the old version and shows a small "Update" button instead.
 // The line below is the version of this file; it changes with every new upload.
 // =======================
-const APP_BUILD = "20261202-094324";
+const APP_BUILD = "20261202-121152";
 (function(){
     const CHECK_EVERY = 30 * 60 * 1000;
     const IDLE_BEFORE_RELOAD = 3 * 60 * 1000;
@@ -18029,6 +18029,12 @@ window.ffSoftRefresh = function(opts){
     render();
     renderRecipes();
     renderShoppingList();
+
+    // "Choose meals" window open on this device: redraw its tick boxes from the new data
+    try{
+        const sm = document.getElementById("shoppingMealsModal");
+        if(sm && getComputedStyle(sm).display !== "none") renderShoppingMealsModal();
+    }catch(e){}
 
 };
 
@@ -18429,8 +18435,10 @@ Storage.prototype.removeItem = function(key){
 // ---- pulling remote changes down ----
 function modalOpenOrTyping(){
     const a = document.activeElement;
-    if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
-    return [...document.querySelectorAll(".modal")].some(m => getComputedStyle(m).display !== "none");
+    // "Choose meals" only has tick boxes, so it can follow changes from other devices while open
+    const live = m => m.id === "shoppingMealsModal";
+    if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !(a.type === "checkbox" && a.closest("#shoppingMealsModal"))) return true;
+    return [...document.querySelectorAll(".modal")].some(m => !live(m) && getComputedStyle(m).display !== "none");
 }
 
 // When another phone ticks an item, the list is redrawn. Without this the screen jumps (items move,
