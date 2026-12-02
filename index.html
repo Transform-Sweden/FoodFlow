@@ -1584,10 +1584,14 @@ animation:checkPop .3s ease;
 .allergen-badge{ padding:2px 8px; font-size:.75em; border:1px solid; color:var(--text); }
 .allergen-avoid{ border-color:#c0392b; background:rgba(192,57,43,.14); }
 .allergen-prefer{ border-color:#d68910; background:rgba(214,137,16,.16); }
-.allergen-box{ margin:8px 0 12px; display:flex; flex-direction:column; gap:8px; }
-.allergen-hit{ border:1px solid; border-radius:var(--radius-sm,10px); padding:8px 10px; display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; color:var(--text); }
-.allergen-hit.is-checked{ opacity:.65; }
-.allergen-ok{ margin:0; padding:6px 10px; font-size:13px; width:auto; }
+.allergen-box{ margin:6px 0 8px; display:flex; flex-direction:column; gap:4px; }
+.allergen-hit{ border:1px solid; border-radius:8px; padding:3px 6px 3px 8px; display:flex; gap:6px; align-items:center; justify-content:space-between; color:var(--text); font-size:13px; line-height:1.3; }
+.allergen-hit .allergen-txt{ min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.allergen-hit .allergen-txt .small{ font-size:12px; opacity:.85; }
+.allergen-hit.is-checked{ opacity:.6; }
+.allergen-hit.is-checked .allergen-txt{ text-decoration:line-through; }
+.allergen-hit .allergen-ok{ margin:0; padding:0; width:26px; min-width:26px; height:26px; min-height:26px; max-height:26px; font-size:14px; line-height:1; flex:none; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; }
+.allergen-hit .allergen-txt{ padding:1px 0; }
 .allergen-chip{ border:1px solid #c0392b; }
 .free-summary{ cursor:pointer; }
 .item-note{ display:block; font-size:.8em; opacity:.8; font-style:italic; margin-top:2px; overflow-wrap:anywhere; }
@@ -7715,14 +7719,13 @@ function allergenBoxHtml(recipe){
 
     return `<div class="allergen-box" data-rid="${escapeHtml(String(recipe.id))}">${hits.map(h => `
         <div class="allergen-hit ${allergenBadgeStyleClass(h.entry)}${h.checked ? " is-checked" : ""}">
-            <div>
+            <div class="allergen-txt" title="${escapeHtml(allergenLevelText(h.entry) + " · " + t("allergy_contains") + ": " + h.ingredients.join(", "))}">
                 <span aria-hidden="true">${allergenIcon(h.entry)}</span>
                 <strong>${escapeHtml(allergenLabel(h.entry))}</strong>${h.entry.who ? " (" + escapeHtml(h.entry.who) + ")" : ""}
-                <span class="small"> · ${escapeHtml(allergenLevelText(h.entry))}</span><br>
-                <span class="small">${escapeHtml(t("allergy_contains"))}: ${escapeHtml(h.ingredients.join(", "))}</span>
+                <span class="small"> · ${escapeHtml(h.ingredients.join(", "))}</span>
             </div>
-            <button type="button" class="allergen-ok" aria-pressed="${h.checked}"
-                onclick="toggleAllergyChecked('${rid}', '${String(h.entry.id).replace(/'/g, "")}')">${h.checked ? t("allergy_checked_done") : t("allergy_checked_btn")}</button>
+            <button type="button" class="allergen-ok" aria-pressed="${h.checked}" title="${escapeHtml(h.checked ? t("allergy_checked_done") : t("allergy_checked_btn"))}" aria-label="${escapeHtml(h.checked ? t("allergy_checked_done") : t("allergy_checked_btn"))}"
+                onclick="toggleAllergyChecked('${rid}', '${String(h.entry.id).replace(/'/g, "")}')">${h.checked ? "↩" : "✓"}</button>
         </div>`).join("")}</div>`;
 
 }
@@ -17837,7 +17840,7 @@ if("serviceWorker" in navigator){
 // Otherwise it keeps working on the old version and shows a small "Update" button instead.
 // The line below is the version of this file; it changes with every new upload.
 // =======================
-const APP_BUILD = "20261128-212208";
+const APP_BUILD = "20261202-094324";
 (function(){
     const CHECK_EVERY = 30 * 60 * 1000;
     const IDLE_BEFORE_RELOAD = 3 * 60 * 1000;
