@@ -476,18 +476,6 @@ background:rgba(120,120,120,.16);
 
 }
 
-#mealRecipeList{
-
-max-height:260px;
-
-overflow-y:auto;
-
-margin-top:10px;
-
-padding-right:5px;
-
-}
-
 .meal-title {
 
 font-weight:bold;
@@ -4697,6 +4685,18 @@ const translations = {
         backup_undo_import: "↩️ Undo last import",
         backup_undo_done: "Previous data restored. Reloading...",
         backup_bad_file: "That doesn't look like a FoodFlow backup file.",
+        import_as_new_planner: "Open this backup as a NEW separate planner? Your household's shared planner stays exactly as it is, and you can switch between the two from the planner name at the top. Press Cancel if you instead want to replace the shared planner for everyone.",
+        import_planner_name: "Backup {d}",
+        import_new_planner_done: "Backup opened as a new planner. Reloading...",
+        import_prev_date: "Backup saved: {d}",
+        import_prev_title: "Contains:",
+        import_prev_recipes: "recipes: {n}",
+        import_prev_meals: "planned meals: {n} (over {w} weeks)",
+        import_prev_allergies: "allergies: {n}",
+        import_prev_lists: "own shopping lists: {n}",
+        import_prev_dropped: "Damaged entries that will be left out: {n}.",
+        import_prev_skipped: "Damaged parts that will be skipped: {x}.",
+        import_prev_newer: "This backup comes from a newer version of FoodFlow, so some of it may not be understood.",
         backup_shared_note: "In a shared household, imported data merges with what the household already has.",
         need_one_category: "You need at least one category.",
         delete_category_message: "Delete this category? Meals already using it will keep showing it, but it won't be selectable for new meals.",
@@ -5311,6 +5311,18 @@ const translations = {
         backup_undo_import: "↩️ Ångra senaste importen",
         backup_undo_done: "Tidigare data återställd. Laddar om...",
         backup_bad_file: "Det där ser inte ut som en FoodFlow-säkerhetskopia.",
+        import_as_new_planner: "Öppna den här säkerhetskopian som en NY separat planerare? Hushållets delade planerare förblir precis som den är, och du kan växla mellan de två via planerarens namn högst upp. Tryck Avbryt om du i stället vill ersätta den delade planeraren för alla.",
+        import_planner_name: "Säkerhetskopia {d}",
+        import_new_planner_done: "Säkerhetskopian öppnades som en ny planerare. Laddar om...",
+        import_prev_date: "Säkerhetskopia sparad: {d}",
+        import_prev_title: "Innehåller:",
+        import_prev_recipes: "recept: {n}",
+        import_prev_meals: "planerade måltider: {n} (över {w} veckor)",
+        import_prev_allergies: "allergier: {n}",
+        import_prev_lists: "egna inköpslistor: {n}",
+        import_prev_dropped: "Skadade poster som utelämnas: {n}.",
+        import_prev_skipped: "Skadade delar som hoppas över: {x}.",
+        import_prev_newer: "Den här säkerhetskopian kommer från en nyare version av FoodFlow, så en del kanske inte förstås.",
         backup_shared_note: "I ett delat hushåll slås importerad data ihop med det hushållet redan har.",
         need_one_category: "Du behöver minst en kategori.",
         delete_category_message: "Ta bort den här kategorin? Måltider som redan använder den visar den fortfarande, men den går inte att välja för nya måltider.",
@@ -11217,6 +11229,87 @@ function triggerImport(){
 }
 
 
+// What each backup entry must look like. Anything that doesn't fit is left out instead of being imported.
+const BACKUP_SHAPES = {
+    foodflowRecipes:"array", foodflowAllergies:"array", foodflowPantry:"array", foodflowCategories:"array",
+    foodflowWeekTemplates:"array", foodflowCategoryOrder:"array", foodflowCombinedExcluded:"array",
+    foodflowWeeks:"object", foodflowShoppingCheckedByWeek:"object", foodflowShoppingRemoved:"object",
+    foodflowShoppingOverridesByWeek:"object", foodflowShoppingExtrasByWeek:"object", foodflowShoppingNotesByWeek:"object",
+    foodflowDayNotes:"object", foodflowWeekNames:"object", foodflowCustomLists:"object",
+    foodflowCustomIngredientTranslations:"object", foodflowCustomIngredientCategories:"object"
+};
+
+function validateBackup(data){
+    const plain = ["foodflowTheme","foodflowLanguage","foodflowPage","foodflowWeekLayout","foodflowRecipeSortMode"];
+    const accepted = {}, skipped = [];
+    let dropped = 0;
+    const isObj = v => v && typeof v === "object" && !Array.isArray(v);
+
+    foodflowStorageKeys.forEach(key=>{
+        const raw = data[key];
+        if(typeof raw !== "string") return;
+        if(plain.includes(key)){ accepted[key] = raw; return; }
+        let v;
+        try{ v = JSON.parse(raw); }catch(err){ skipped.push(key); return; }
+        const shape = BACKUP_SHAPES[key];
+        if(shape === "array" && !Array.isArray(v)){ skipped.push(key); return; }
+        if(shape === "object" && !isObj(v)){ skipped.push(key); return; }
+
+        if(key === "foodflowRecipes"){
+            const good = v.filter(r => isObj(r) && typeof r.name === "string" && r.name.trim() !== "" && (r.ingredients === undefined || (Array.isArray(r.ingredients) && r.ingredients.every(i => isObj(i)))));
+            dropped += v.length - good.length;
+            v = good;
+        }else if(key === "foodflowAllergies"){
+            const good = v.filter(x => isObj(x) && typeof x.id === "string");
+            dropped += v.length - good.length;
+            v = good;
+        }else if(key === "foodflowPantry"){
+            const good = v.filter(x => typeof x === "string");
+            dropped += v.length - good.length;
+            v = good;
+        }else if(key === "foodflowWeeks"){
+            // every week must be an object with a list of meals per day
+            const good = {};
+            Object.keys(v).forEach(wk=>{
+                const w = v[wk];
+                if(isObj(w) && Object.keys(w).every(d => Array.isArray(w[d]) && w[d].every(m => isObj(m)))) good[wk] = w;
+                else dropped++;
+            });
+            v = good;
+        }
+        accepted[key] = JSON.stringify(v);
+    });
+
+    let info = {};
+    try{
+        const rc = JSON.parse(accepted.foodflowRecipes || "[]"), wk = JSON.parse(accepted.foodflowWeeks || "{}");
+        info.recipes = rc.length;
+        info.weeks = Object.keys(wk).length;
+        info.meals = Object.values(wk).reduce((n,w)=> n + Object.values(w).reduce((m,a)=> m + a.length, 0), 0);
+        info.allergies = JSON.parse(accepted.foodflowAllergies || "[]").length;
+        info.lists = Object.keys(JSON.parse(accepted.foodflowCustomLists || "{}")).length;
+    }catch(e){}
+    const meta = isObj(data._foodflow) ? data._foodflow : {};
+    info.newer = typeof meta.version === "number" && meta.version > 1;
+    info.date = typeof meta.exported === "string" ? meta.exported.slice(0,10) : "";
+    return { accepted, skipped, dropped, info };
+}
+
+function backupPreviewText(res){
+    const i = res.info, lines = [];
+    if(i.date) lines.push(t("import_prev_date").replace("{d}", i.date));
+    const parts = [];
+    if(i.recipes) parts.push(t("import_prev_recipes").replace("{n}", i.recipes));
+    if(i.meals) parts.push(t("import_prev_meals").replace("{n}", i.meals).replace("{w}", i.weeks));
+    if(i.allergies) parts.push(t("import_prev_allergies").replace("{n}", i.allergies));
+    if(i.lists) parts.push(t("import_prev_lists").replace("{n}", i.lists));
+    if(parts.length) lines.push(t("import_prev_title") + " " + parts.join(", "));
+    if(res.dropped) lines.push(t("import_prev_dropped").replace("{n}", res.dropped));
+    if(res.skipped.length) lines.push(t("import_prev_skipped").replace("{x}", res.skipped.map(k => k.replace(/^foodflow/, "")).join(", ")));
+    if(i.newer) lines.push(t("import_prev_newer"));
+    return lines.join("\n");
+}
+
 async function importData(event){
 
     let file = event.target.files[0];
@@ -11225,91 +11318,79 @@ async function importData(event){
         return;
     }
 
+    const input = event.target;
+
+    // Read and check the file FIRST, so the question can say what is inside it
+    let text;
+    try{ text = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsText(file); }); }
+    catch(err){ input.value = ""; showToast(t("backup_bad_file"), { type:"error" }); return; }
+    input.value = "";
+
+    let res;
+    try{
+        const data = JSON.parse(text);
+        if(!data || typeof data !== "object" || Array.isArray(data)) throw new Error("bad");
+        res = validateBackup(data);
+    }catch(err){
+        showToast(t("backup_bad_file"), { type:"error" });
+        return;
+    }
+
+    if(Object.keys(res.accepted).length === 0){
+        showToast(t("backup_bad_file"), { type:"error" });
+        return;
+    }
+
     // With a shared household the import would replace the data of EVERYONE (newer items on the other
     // devices would be removed), so say so clearly.
     let sharedHousehold = false;
     try{ sharedHousehold = !!localStorage.getItem("foodflowHouseholdCode"); }catch(e){}
 
-    let ok = await customConfirm(
-        t(sharedHousehold ? "import_backup_message_shared" : "import_backup_message"),
-        t("import_backup_title")
-    );
-
-    if(!ok){
-
-        event.target.value = "";
-        return;
-
+    const preview = backupPreviewText(res);
+    let asNewPlanner = false;
+    if(sharedHousehold && typeof window.ffWsNew === "function"){
+        // safe choice first: open the backup as its own planner and leave the household's data alone
+        asNewPlanner = await customConfirm(
+            t("import_as_new_planner") + (preview ? "\n\n" + preview : ""),
+            t("import_backup_title")
+        );
+    }
+    if(!asNewPlanner){
+        let ok = await customConfirm(
+            t(sharedHousehold ? "import_backup_message_shared" : "import_backup_message") + (preview ? "\n\n" + preview : ""),
+            t("import_backup_title")
+        );
+        if(!ok) return;
     }
 
-    let reader = new FileReader();
-
-    reader.onload = function(e){
-
-        try{
-
-            let data = JSON.parse(e.target.result);
-
-            if(!data || typeof data !== "object" || Array.isArray(data)){
-                throw new Error("bad");
-            }
-
-            // Only accept known keys holding valid JSON text (theme/language/page are plain words)
-            let plain = ["foodflowTheme","foodflowLanguage","foodflowPage","foodflowWeekLayout","foodflowRecipeSortMode"];
-            let accepted = {};
-
-            foodflowStorageKeys.forEach(key=>{
-
-                let v = data[key];
-
-                if(typeof v !== "string") return;
-
-                if(!plain.includes(key)){
-                    try{ JSON.parse(v); }catch(err){ return; }
-                }
-
-                accepted[key] = v;
-
-            });
-
-            if(Object.keys(accepted).length === 0){
-                showToast(t("backup_bad_file"), { type:"error" });
-                return;
-            }
-
-            // Safety copy of what is here now, so the import can be undone
-            try{
-                let before = {};
-                foodflowStorageKeys.forEach(key=>{
-                    let v = localStorage.getItem(key);
-                    if(v !== null) before[key] = v;
-                });
-                localStorage.setItem("foodflowPreImport", JSON.stringify({ t: Date.now(), data: before }));
-            }catch(err){}
-
-            Object.keys(accepted).forEach(key=>{
-                localStorage.setItem(key, accepted[key]);
-            });
-
-            showToast(t("import_complete"));
-
-            setTimeout(() => location.reload(), 900);
-
-        }catch(err){
-
-            showToast(
-                "Couldn't read that file — make sure it's a " +
-                "FoodFlow backup .json file.",
-                { type:"error" }
-            );
-
+    try{
+        if(asNewPlanner){
+            // a new planner that is not connected to the household; the household's own data stays as it is
+            let inp = document.getElementById("wsNewName");
+            if(!inp){ inp = document.createElement("input"); inp.id = "wsNewName"; inp.type = "hidden"; document.body.appendChild(inp); }
+            inp.value = t("import_planner_name").replace("{d}", new Date().toISOString().slice(0,10));
+            await window.ffWsNew();
         }
+        // Safety copy of what is here now, so the import can be undone (not needed when it opens as its own planner)
+        if(!asNewPlanner) try{
+            let before = {};
+            foodflowStorageKeys.forEach(key=>{
+                let v = localStorage.getItem(key);
+                if(v !== null) before[key] = v;
+            });
+            localStorage.setItem("foodflowPreImport", JSON.stringify({ t: Date.now(), data: before }));
+        }catch(err){}
 
-    };
+        Object.keys(res.accepted).forEach(key=>{
+            localStorage.setItem(key, res.accepted[key]);
+        });
 
-    reader.readAsText(file);
-
-    event.target.value = "";
+        showToast(t(asNewPlanner ? "import_new_planner_done" : "import_complete"));
+        setTimeout(() => location.reload(), 900);
+    }catch(err){
+        try{ console.error("import failed", err); }catch(e){}
+        showToast(t("backup_bad_file"), { type:"error" });
+    }
 
 }
 
@@ -17889,7 +17970,7 @@ if("serviceWorker" in navigator){
         head.insertBefore(snow, head.firstChild);
     }catch(e){}
 })();
-const APP_BUILD = "20261203-191724";
+const APP_BUILD = "20261203-230001";
 (function(){
     const CHECK_EVERY = 30 * 60 * 1000;
     const IDLE_BEFORE_RELOAD = 3 * 60 * 1000;
@@ -18461,13 +18542,33 @@ function mirrorPrefs(prefs){
             if(typeof v === "string" && localStorage.getItem(PREF_KEYS[short]) !== v) origSet.call(localStorage, PREF_KEYS[short], v);
         });
     }finally{ prefsBusy = false; }
+    // another device of the household runs a newer version: fetch it now instead of waiting for the next check
+    try{
+        if(typeof prefs.build === "string" && typeof APP_BUILD === "string" && prefs.build > APP_BUILD && Date.now() - lastNewerCheck > 5 * 60 * 1000){
+            lastNewerCheck = Date.now();
+            syncLog("household has a newer version (" + prefs.build + ") - checking for update");
+            if(typeof window.__ffCheckUpdate === "function") window.__ffCheckUpdate();
+        }
+    }catch(e){}
+}
+let lastNewerCheck = 0;
+// remember the newest version that has been used with this household
+function publishBuild(){
+    try{
+        if(typeof APP_BUILD !== "string") return;
+        const cur = parse(ls.get("foodflowHouseholdPrefs")) || {};
+        if(typeof cur.build === "string" && cur.build >= APP_BUILD) return;
+        cur.build = APP_BUILD;
+        localStorage.setItem("foodflowHouseholdPrefs", JSON.stringify(cur));
+    }catch(e){}
 }
 // the first device to meet a household without these settings publishes its own
 function ensureHouseholdPrefs(){
-    if(parse(ls.get("foodflowHouseholdPrefs"))) { mirrorPrefs(parse(ls.get("foodflowHouseholdPrefs"))); return; }
+    if(parse(ls.get("foodflowHouseholdPrefs"))) { mirrorPrefs(parse(ls.get("foodflowHouseholdPrefs"))); publishBuild(); return; }
     const out = {};
     Object.keys(PREF_KEYS).forEach(short => { const v = localStorage.getItem(PREF_KEYS[short]); if(v !== null) out[short] = v; });
-    if(Object.keys(out).length) localStorage.setItem("foodflowHouseholdPrefs", JSON.stringify(out));
+    out.build = APP_BUILD;
+    localStorage.setItem("foodflowHouseholdPrefs", JSON.stringify(out));
 }
 
 Storage.prototype.setItem = function(key, value){
