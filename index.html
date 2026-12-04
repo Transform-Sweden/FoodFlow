@@ -1849,6 +1849,14 @@ bottom:calc(98px + env(safe-area-inset-bottom));
 
 header { position:relative; }
 
+/* "new version" notice: sits above the bottom bar, with room to breathe */
+#updateBar{ position:fixed; left:12px; right:12px; bottom:calc(88px + env(safe-area-inset-bottom)); margin:0 auto; max-width:420px; z-index:9999; display:flex; align-items:center; gap:10px; padding:12px 8px 12px 16px; border-radius:16px; background:var(--card,#fff); color:var(--text,#222); border:1px solid var(--primary,#2e7d32); box-shadow:0 6px 22px rgba(0,0,0,.22); font-size:15px; line-height:1.35; }
+#updateBar .update-text{ flex:1; min-width:0; }
+#updateBar .update-go{ margin:0; flex:none; width:auto; min-height:40px; padding:8px 18px; border-radius:999px; font-size:15px; }
+#updateBar .update-x{ margin:0; flex:none; width:40px; min-width:40px; min-height:40px; padding:0; border-radius:50%; background:transparent; color:inherit; border:none; font-size:16px; box-shadow:none; }
+@media (min-width:700px){ #updateBar{ bottom:20px; left:50%; right:auto; transform:translateX(-50%); width:max-content; max-width:min(460px, calc(100vw - 24px)); } }
+body.kb-open #updateBar{ display:none; }
+
 /* Christmas touch (1 Dec - 6 Jan, switches itself on and off) */
 .xmas-lights{ display:flex; justify-content:center; gap:14px; margin:-2px auto 6px; height:14px; }
 .xmas-lights[hidden]{ display:none; }
@@ -1864,6 +1872,7 @@ header { position:relative; }
 @keyframes xmasFall{ to{ transform:translateY(190px) translateX(14px); opacity:0; } }
 #appLogo{ -webkit-text-fill-color:#2e7d32; color:#2e7d32; }
 body.xmas header h1{ position:relative; }
+@media (max-width:360px){ header h1{ font-size:34px; } body.xmas #appLogo{ font-size:.85em; } }
 body.xmas #appLogo{ display:inline-block; animation:xmasSway 3s ease-in-out infinite; transform-origin:50% 90%; }
 @keyframes xmasSway{ 0%,100%{ transform:rotate(-6deg); } 50%{ transform:rotate(6deg); } }
 @media (prefers-reduced-motion: reduce){ .xmas-lights i, .xmas-snow b, body.xmas #appLogo{ animation:none; } .xmas-snow{ display:none; } }
@@ -18071,7 +18080,7 @@ if("serviceWorker" in navigator){
         head.insertBefore(snow, head.firstChild);
     }catch(e){}
 })();
-const APP_BUILD = "20261204-102905";
+const APP_BUILD = "20261204-103222";
 (function(){
     const CHECK_EVERY = 30 * 60 * 1000;
     const IDLE_BEFORE_RELOAD = 3 * 60 * 1000;
@@ -18095,19 +18104,19 @@ const APP_BUILD = "20261204-102905";
         const bar = document.createElement("div");
         bar.id = "updateBar";
         bar.setAttribute("role", "status");
-        bar.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom));z-index:9999;display:flex;gap:10px;align-items:center;padding:8px 8px 8px 14px;border-radius:999px;background:var(--card,#fff);color:var(--text,#222);border:1px solid var(--primary,#2e7d32);box-shadow:0 4px 16px rgba(0,0,0,.2);font-size:.9em;max-width:calc(100vw - 24px);";
         const txt = document.createElement("span");
+        txt.className = "update-text";
         txt.textContent = t("update_ready");
         const btn = document.createElement("button");
         btn.type = "button";
+        btn.className = "update-go";
         btn.textContent = t("update_now");
-        btn.style.cssText = "margin:0;padding:6px 14px;border-radius:999px;min-height:0;";
         btn.onclick = reloadNow;
         const x = document.createElement("button");
         x.type = "button";
+        x.className = "update-x";
         x.textContent = "✕";
         x.setAttribute("aria-label", t("close") || "Close");
-        x.style.cssText = "margin:0;padding:6px 10px;border-radius:999px;min-height:0;background:transparent;color:inherit;border:none;";
         x.onclick = () => bar.remove();
         bar.append(txt, btn, x);
         document.body.appendChild(bar);
@@ -18146,6 +18155,7 @@ const APP_BUILD = "20261204-102905";
     });
     window.addEventListener("online", () => check(false));
     window.__ffCheckUpdate = () => check(true);
+    window.__ffShowUpdate = showUpdateButton;
     window.__ffUpdateState = () => ({ newer, hidden: document.hidden, open: nothingOpen(), idle: Date.now() - lastTouch });
 })();
 
