@@ -1584,6 +1584,14 @@ animation:checkPop .3s ease;
 .free-summary{ cursor:pointer; }
 .item-note{ display:block; font-size:.8em; opacity:.8; font-style:italic; margin-top:2px; overflow-wrap:anywhere; }
 .free-badge{ border-color:#2e7d32; background:rgba(46,125,50,.14); }
+.nomatch-badge{ border-style:dashed; background:rgba(46,125,50,.06); }
+.verified-badge{ border-style:solid; border-width:2px; font-weight:600; background:rgba(46,125,50,.22); }
+.allergen-verify{ display:flex; gap:8px; align-items:center; justify-content:space-between; border:1px dashed #6a8f6c; border-radius:8px; padding:3px 6px 3px 8px; font-size:12.5px; line-height:1.3; color:var(--text); }
+.allergen-verify.is-verified{ border-style:solid; border-color:#2e7d32; background:rgba(46,125,50,.12); }
+.allergen-verify .allergen-txt-wrap{ min-width:0; flex:1; }
+.allergen-verify .small{ opacity:.8; font-size:12px; }
+.allergen-verify-btn{ margin:0; flex:none; width:auto; min-height:0; padding:3px 10px; font-size:12px; border-radius:999px; }
+.free-disclaimer{ font-size:12px; opacity:.8; margin:2px 0 6px; }
 .recipe-chips .recipe-chip-more{ cursor:pointer; font-weight:700; }
 .allergen-inline{ opacity:.9; }
 .sr-only{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
@@ -2300,6 +2308,7 @@ input[type="radio"] { width:18px; height:18px; }
 
 <div id="recipeFreeFilterBar" class="tag-scroll" style="display:none; flex-wrap:wrap; gap:6px; margin:8px 0;">
 </div>
+<div id="recipeFreeDisclaimer" class="free-disclaimer" data-i18n="free_disclaimer" style="display:none"></div>
 
 <div id="recipeList">
 </div>
@@ -4145,13 +4154,21 @@ const translations = {
         recipe_draft_discard: "Start over",
         free_badges_label: "Show \"free from\" badges on recipes",
         free_badges_hint_long: "A recipe with nothing matching your list gets a green badge such as \"✓ Tomato free\", and you can filter recipes by it. Only a reminder: it reads ingredient names.",
-        free_summary: "Free of all {n}",
+        free_summary: "No match for all {n}",
+        nomatch_one: "No match: {x}",
+        verified_by_you: "Verified by you",
+        verified_hint: "You checked this recipe by hand",
+        nomatch_names: "No match in ingredient names",
+        traces_not_checked: "Traces / cross-contamination are not checked.",
+        verify_btn: "I've verified it",
+        verified_undo: "Undo",
+        free_disclaimer: "\"No match\" only means no ingredient name matched. Hidden ingredients, labels and traces are not checked. Always check the packaging.",
         update_ready: "A new version is ready",
         note_label: "Note",
         ph_item_note: "e.g. the organic one",
         note_hint: "Only a reminder on this shopping line. It doesn't change the ingredient or the amount.",
         update_now: "Update",
-        free_badge_hint: "Nothing matching found in the ingredient names. Always check labels.",
+        free_badge_hint: "No ingredient name matched. Hidden ingredients, labels and traces are not checked.",
         allergy_disclaimer: "This is only a reminder. It reads ingredient names, so it can miss hidden ingredients (sauces, stock cubes, \"may contain\"). Always check labels.",
         allergy_type_label: "Allergy or intolerance",
         allergy_custom_option: "Other (type your own)…",
@@ -4771,13 +4788,21 @@ const translations = {
         recipe_draft_discard: "Börja om",
         free_badges_label: "Visa \"fri från\"-märken på recept",
         free_badges_hint_long: "Ett recept där inget matchar din lista får ett grönt märke som \"✓ Tomatfri\", och du kan filtrera recept på det. Bara en påminnelse: appen läser ingrediensnamn.",
-        free_summary: "Fri från alla {n}",
+        free_summary: "Ingen träff för alla {n}",
+        nomatch_one: "Ingen träff: {x}",
+        verified_by_you: "Kontrollerad av dig",
+        verified_hint: "Du har kontrollerat receptet för hand",
+        nomatch_names: "Ingen träff i ingrediensnamnen",
+        traces_not_checked: "Spår / korskontaminering kontrolleras inte.",
+        verify_btn: "Jag har kontrollerat",
+        verified_undo: "Ångra",
+        free_disclaimer: "\"Ingen träff\" betyder bara att inget ingrediensnamn matchade. Dolda ingredienser, innehållsförteckning och spår kontrolleras inte. Kontrollera alltid förpackningen.",
         update_ready: "En ny version finns",
         note_label: "Anteckning",
         ph_item_note: "t.ex. den ekologiska",
         note_hint: "Bara en påminnelse på den här inköpsraden. Ingrediensen och mängden ändras inte.",
         update_now: "Uppdatera",
-        free_badge_hint: "Inget matchande hittades i ingrediensnamnen. Kontrollera alltid innehållsförteckningen.",
+        free_badge_hint: "Inget ingrediensnamn matchade. Dolda ingredienser, innehållsförteckning och spår kontrolleras inte.",
         allergy_disclaimer: "Detta är bara en påminnelse. Den läser ingrediensnamn och kan missa dolda ingredienser (såser, buljong, \"kan innehålla\"). Kontrollera alltid förpackningen.",
         allergy_type_label: "Allergi eller intolerans",
         allergy_custom_option: "Annan (skriv själv)…",
@@ -7701,18 +7726,34 @@ function recipeFreeOf(recipe){
         return true;
     });
 }
+// A fingerprint of the ingredient names: a "verified" mark only counts while the ingredients are unchanged
+function recipeIngHash(recipe){
+    const names = (recipe.ingredients || []).map(i => String(typeof i === "string" ? i : i.name || "").trim().toLowerCase()).filter(Boolean).sort().join("|");
+    let h = 5381;
+    for(let i = 0; i < names.length; i++) h = ((h * 33) ^ names.charCodeAt(i)) >>> 0;
+    return String(h);
+}
+function isVerifiedFor(recipe, entry){
+    const v = recipe && recipe.allergyVerified;
+    return !!(v && typeof v === "object" && v[entry.id] === recipeIngHash(recipe));
+}
 function freeBadgesHtml(recipe){
-    // The card only shows the good news when it is complete: "✓ Tomato free" for a single allergy, or
-    // "✓ Free of all 3" when the recipe matches none of the household's allergies. Partly free recipes show only the
-    // warnings that apply (⚠️), and the filter row above the list has one button per item.
+    // The card only shows the good news when it is complete: "No match: Tomato" for a single allergy, or
+    // "No match for all 3" when no ingredient name matches any of the household's allergies. Partly free recipes show
+    // only the warnings that apply (⚠️), and the filter row above the list has one button per item.
+    // It only reads ingredient names. "Verified by you" appears once every allergy was checked by hand.
     const list = recipeFreeOf(recipe);
     if(list.length === 0) return "";
     const total = new Set(allergies.map(e => freeLabel(e).toLowerCase())).size;
     if(list.length < total) return "";
-    const names = list.map(e => freeLabel(e));
-    if(list.length === 1) return `<span class="allergen-badge free-badge" title="${escapeHtml(t("free_badge_hint"))}">✓ ${escapeHtml(names[0])}</span>`;
-    const full = names.join(" · ");
-    return `<span class="allergen-badge free-badge free-summary" role="button" tabindex="0" title="${escapeHtml(full)}" aria-label="${escapeHtml(full)}" onclick="event.stopPropagation();showToast(this.title)">✓ ${escapeHtml(t("free_summary").replace("{n}", list.length))}</span>`;
+    if(list.every(e => isVerifiedFor(recipe, e))){
+        const who = list.map(e => allergenLabel(e)).join(" · ");
+        return `<span class="allergen-badge free-badge verified-badge" title="${escapeHtml(t("verified_hint") + ": " + who)}">✓ ${escapeHtml(t("verified_by_you"))}</span>`;
+    }
+    const names = list.map(e => allergenLabel(e));
+    if(list.length === 1) return `<span class="allergen-badge free-badge nomatch-badge" title="${escapeHtml(t("free_badge_hint"))}">${escapeHtml(t("nomatch_one").replace("{x}", names[0]))}</span>`;
+    const full = names.join(" · ") + " — " + t("free_badge_hint");
+    return `<span class="allergen-badge free-badge nomatch-badge free-summary" role="button" tabindex="0" title="${escapeHtml(full)}" aria-label="${escapeHtml(full)}" onclick="event.stopPropagation();showToast(this.title)">${escapeHtml(t("free_summary").replace("{n}", list.length))}</span>`;
 }
 
 // small chips for recipe cards (unchecked warnings only)
@@ -7743,10 +7784,42 @@ function allergenChipHtml(recipeId){
 }
 
 // full warning box for recipe / meal detail, with a "checked, fine" button per allergy
+function verifyLineHtml(recipe, hits){
+    if(!recipe || allergies.length === 0) return "";
+    if(!(recipe.ingredients || []).some(i => String(typeof i === "string" ? i : i.name || "").trim())) return "";
+    const hitIds = new Set(hits.map(h => h.entry.id));
+    const clear = allergies.filter(e => !hitIds.has(e.id));
+    if(clear.length === 0) return "";
+    const seen = new Set();
+    const names = clear.filter(e => { const k = allergenLabel(e).toLowerCase(); if(seen.has(k)) return false; seen.add(k); return true; }).map(e => allergenLabel(e)).join(", ");
+    const all = clear.every(e => isVerifiedFor(recipe, e));
+    const rid = String(recipe.id).replace(/'/g, "");
+    const traces = clear.some(e => e.level !== "prefer") ? `<span class="small"> · ${escapeHtml(t("traces_not_checked"))}</span>` : "";
+    return `<div class="allergen-verify${all ? " is-verified" : ""}">
+        <div class="allergen-txt-wrap">${all ? "✓ <strong>" + escapeHtml(t("verified_by_you")) + "</strong>: " + escapeHtml(names) : escapeHtml(t("nomatch_names")) + ": " + escapeHtml(names)}${traces}</div>
+        <button type="button" class="allergen-verify-btn" aria-pressed="${all}" onclick="toggleRecipeVerified('${rid}')">${escapeHtml(all ? t("verified_undo") : t("verify_btn"))}</button>
+    </div>`;
+}
+function toggleRecipeVerified(recipeId){
+    const r = recipes[recipeIndexFor(recipeId)];
+    if(!r) return;
+    const hitIds = new Set(recipeAllergenHits(r).map(h => h.entry.id));
+    const clear = allergies.filter(e => !hitIds.has(e.id));
+    const h = recipeIngHash(r);
+    const cur = (r.allergyVerified && typeof r.allergyVerified === "object") ? { ...r.allergyVerified } : {};
+    const all = clear.length > 0 && clear.every(e => cur[e.id] === h);
+    clear.forEach(e => { if(all) delete cur[e.id]; else cur[e.id] = h; });
+    // forget marks of allergies that no longer exist
+    Object.keys(cur).forEach(id => { if(!allergies.some(e => e.id === id)) delete cur[id]; });
+    r.allergyVerified = cur;
+    localStorage.setItem("foodflowRecipes", JSON.stringify(recipes));
+    refreshAllergenViews();
+}
 function allergenBoxHtml(recipe){
 
     const hits = recipeAllergenHits(recipe);
-    if(hits.length === 0) return "";
+    const verify = verifyLineHtml(recipe, hits);
+    if(hits.length === 0 && !verify) return "";
 
     const rid = String(recipe.id).replace(/'/g, "");
 
@@ -7759,7 +7832,7 @@ function allergenBoxHtml(recipe){
             </div>
             <button type="button" class="allergen-ok" aria-pressed="${h.checked}" title="${escapeHtml(h.checked ? t("allergy_checked_done") : t("allergy_checked_btn"))}" aria-label="${escapeHtml(h.checked ? t("allergy_checked_done") : t("allergy_checked_btn"))}"
                 onclick="toggleAllergyChecked('${rid}', '${String(h.entry.id).replace(/'/g, "")}')">${h.checked ? "↩" : "✓"}</button>
-        </div>`).join("")}</div>`;
+        </div>`).join("")}${verify}</div>`;
 
 }
 
@@ -7784,7 +7857,7 @@ function toggleAllergyChecked(recipeId, entryId){
     if(!(r.allergyChecked || []).includes(entryId)) list.push(entryId);
     r.allergyChecked = list;
 
-    saveData();
+    localStorage.setItem("foodflowRecipes", JSON.stringify(recipes));
     refreshAllergenViews();
 
 }
@@ -12197,6 +12270,8 @@ let freeBar = document.getElementById("recipeFreeFilterBar");
     bar.scrollLeft = keepTagScroll;
     enableDesktopRowScroll(bar);
 });
+const freeNote = document.getElementById("recipeFreeDisclaimer");
+if(freeNote){ freeNote.style.display = (freeBar && freeBar.style.display === "flex") ? "" : "none"; if(!freeNote.textContent.trim()) freeNote.textContent = t("free_disclaimer"); }
 if(freeBar && tagBar && freeBar.style.display === "flex" && tagBar.style.display === "flex") tagBar.style.marginBottom = "0";
 else if(tagBar) tagBar.style.marginBottom = "8px";
 
@@ -17970,7 +18045,7 @@ if("serviceWorker" in navigator){
         head.insertBefore(snow, head.firstChild);
     }catch(e){}
 })();
-const APP_BUILD = "20261203-230001";
+const APP_BUILD = "20261204-084544";
 (function(){
     const CHECK_EVERY = 30 * 60 * 1000;
     const IDLE_BEFORE_RELOAD = 3 * 60 * 1000;
